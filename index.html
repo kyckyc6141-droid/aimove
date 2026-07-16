@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GATE·TIME — 라인 통과 스톱워치</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0a0a0a; --panel: #151515; --panel-2: #1c1c1c;
+    --border: #2a2a2a; --border-dim: #202020;
+    --led: #ff2d2d; --cyan: #38bdf8; --green: #22c55e; --amber: #f5b400;
+    --text: #ece9e2; --text-dim: #8a8f8d; --text-faint: #55605c;
+    --ui: 'Rajdhani', sans-serif; --mono: 'JetBrains Mono', monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; min-height:100vh; background: radial-gradient(ellipse at 50% -10%, #161616 0%, transparent 55%), linear-gradient(180deg,var(--bg) 0%,#060606 100%); color:var(--text); font-family:var(--ui); }
+  body{ display:flex; justify-content:center; padding:28px 16px 60px; }
+  .app{ width:100%; max-width:1180px; }
+
+  header{ display:flex; align-items:flex-end; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:22px; flex-wrap:wrap; gap:10px; }
+  h1{ font-family:var(--mono); font-weight:800; font-size:22px; letter-spacing:1px; margin:0; color:var(--text); }
+  h1 span{ color:var(--led); }
+  .tagline{ font-family:var(--mono); font-size:11px; letter-spacing:1.5px; color:var(--text-faint); text-transform:uppercase; margin-top:2px; }
+  .session-clock{ font-family:var(--mono); font-size:13px; color:var(--text-dim); letter-spacing:1px; }
+  .session-clock b{ color:var(--cyan); font-weight:500; }
+
+  .main-grid{ display:grid; grid-template-columns:1.55fr 1fr; gap:18px; }
+  @media (max-width:860px){ .main-grid{ grid-template-columns:1fr; } }
+
+  .viewport{ position:relative; background:#050503; border:1px solid var(--border); border-radius:6px; overflow:hidden; aspect-ratio:4/3; }
+  .viewport video, .viewport canvas{ position:absolute; top:0; left:0; width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  .viewport canvas{ pointer-events:none; }
+  .viewport canvas.editable{ pointer-events:auto; cursor:grab; }
+
+  .idle-screen{ position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center; padding:20px; background:radial-gradient(ellipse at center,#141414 0%,#060606 100%); }
+  .idle-screen p{ font-family:var(--mono); font-size:12px; color:var(--text-dim); max-width:360px; line-height:1.7; margin:0; }
+  .start-btn{ font-family:var(--ui); font-weight:700; font-size:15px; letter-spacing:1px; background:var(--cyan); color:#0a0a0a; border:none; padding:12px 30px; border-radius:3px; cursor:pointer; text-transform:uppercase; transition:transform .12s ease, box-shadow .12s ease; }
+  .start-btn:hover{ transform:translateY(-1px); box-shadow:0 4px 18px rgba(56,189,248,.3); }
+
+  .rec-dot{ position:absolute; top:14px; left:14px; z-index:4; display:flex; align-items:center; gap:6px; font-family:var(--mono); font-size:10px; letter-spacing:1px; }
+  .rec-dot i{ width:7px; height:7px; border-radius:50%; }
+  .rec-dot.edit{ color:var(--amber); } .rec-dot.edit i{ background:var(--amber); }
+  .rec-dot.armed{ color:var(--green); } .rec-dot.armed i{ background:var(--green); animation:blink 1.4s infinite; }
+  .rec-dot.running{ color:var(--led); } .rec-dot.running i{ background:var(--led); animation:blink .8s infinite; }
+  @keyframes blink{ 50%{ opacity:.15; } }
+
+  .caption-bar{ position:absolute; left:0; right:0; bottom:0; z-index:4; padding:14px 16px 12px; background:linear-gradient(0deg,rgba(5,5,3,.92) 30%,transparent 100%); display:flex; align-items:center; gap:10px; }
+  .caption-text{ font-family:var(--ui); font-weight:600; font-size:clamp(13px,2.2vw,17px); color:var(--text); letter-spacing:.3px; }
+
+  .panel{ display:flex; flex-direction:column; gap:14px; }
+  .card{ background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:16px 16px 14px; }
+  .card-title{ font-family:var(--mono); font-size:10px; letter-spacing:2px; text-transform:uppercase; color:var(--text-faint); margin:0 0 12px; display:flex; justify-content:space-between; align-items:center; }
+
+  .timer-display{ font-family:var(--mono); font-weight:800; font-size:44px; letter-spacing:1px; color:var(--led); text-align:center; text-shadow:0 0 18px rgba(255,45,45,.35); margin-bottom:12px; }
+  .timer-display.stopped{ color:var(--text); text-shadow:none; }
+  .timer-row{ display:flex; gap:8px; }
+
+  .toggle-row{ display:flex; gap:8px; margin-bottom:4px; }
+  .toggle-btn{ flex:1; font-family:var(--ui); font-weight:600; font-size:13px; background:var(--panel-2); border:1px solid var(--border-dim); color:var(--text-dim); padding:9px 4px; border-radius:4px; cursor:pointer; letter-spacing:.5px; transition:all .15s ease; }
+  .toggle-btn.active{ background:rgba(245,180,0,.14); border-color:var(--amber); color:var(--amber); }
+
+  .slider-row{ display:flex; flex-direction:column; gap:6px; }
+  .slider-row label{ font-size:12.5px; color:var(--text-dim); display:flex; justify-content:space-between; font-family:var(--mono); }
+  input[type=range]{ width:100%; accent-color:var(--cyan); }
+
+  .icon-btn{ flex:1; display:flex; align-items:center; justify-content:center; gap:7px; background:var(--panel-2); border:1px solid var(--border-dim); color:var(--text-dim); padding:10px 8px; border-radius:4px; cursor:pointer; font-family:var(--ui); font-weight:600; font-size:12.5px; letter-spacing:.4px; transition:all .15s ease; }
+  .icon-btn:hover{ border-color:var(--cyan); color:var(--text); }
+  .icon-btn.muted{ border-color:var(--amber); color:var(--amber); background:rgba(245,180,0,.1); }
+  .icon-btn.stop{ border-color:var(--led); color:var(--led); }
+  .icon-btn.primary{ border-color:var(--cyan); color:var(--cyan); }
+
+  .log-list{ display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto; font-family:var(--mono); font-size:12px; }
+  .log-list::-webkit-scrollbar{ width:4px; } .log-list::-webkit-scrollbar-thumb{ background:var(--border); }
+  .log-item{ display:flex; justify-content:space-between; gap:8px; color:var(--text-dim); padding:4px 0; border-bottom:1px solid var(--border-dim); }
+  .log-item:last-child{ border-bottom:none; }
+  .log-item b{ color:var(--text); font-weight:600; }
+  .log-clear{ font-family:var(--mono); font-size:10px; color:var(--text-faint); cursor:pointer; text-decoration:underline; background:none; border:none; }
+
+  footer.notes{ margin-top:22px; font-family:var(--mono); font-size:11px; color:var(--text-faint); line-height:1.8; border-top:1px solid var(--border); padding-top:14px; }
+  footer.notes b{ color:var(--text-dim); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div>
+      <h1>GATE<span>:</span>TIME</h1>
+      <div class="tagline">Virtual Line-Crossing Stopwatch</div>
+    </div>
+    <div class="session-clock">STATUS: <b id="sessionState">STANDBY</b></div>
+  </header>
+
+  <div class="main-grid">
+
+    <div class="viewport" id="viewport">
+      <video id="video" playsinline autoplay muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="rec-dot edit" id="recDot" style="display:none;"><i></i><span id="recDotText">EDIT</span></div>
+
+      <div class="idle-screen" id="idleScreen">
+        <p>카메라를 켜면 화면 중앙에 가상의 선이 생깁니다. 양끝 점을 드래그해서 원하는 위치에 놓으세요.<br>
+        선을 가로질러 지나가면 자동으로 스톱워치가 시작/정지됩니다.<br>
+        배경이 단순하고 조명이 일정한 곳일수록 정확합니다.</p>
+        <button class="start-btn" id="startBtn">카메라 시작</button>
+      </div>
+
+      <div class="caption-bar" id="captionBar" style="display:none;">
+        <div class="caption-text" id="captionText">라인 위치를 확인하고 [측정 시작]을 눌러주세요</div>
+      </div>
+    </div>
+
+    <div class="panel">
+
+      <div class="card">
+        <div class="card-title">스톱워치</div>
+        <div class="timer-display stopped" id="timerDisplay">00:00.00</div>
+        <div class="timer-row">
+          <button class="icon-btn primary" id="manualBtn">⚡ 수동 트리거</button>
+          <button class="icon-btn" id="resetBtn">↺ 리셋</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">라인 설정</div>
+        <div class="toggle-row">
+          <button class="toggle-btn active" id="editToggle">🔒 측정 시작 (라인 잠그기)</button>
+        </div>
+        <div class="slider-row">
+          <label>감지 민감도 <span id="sensVal">18</span></label>
+          <input type="range" id="sensSlider" min="5" max="50" value="18" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">컨트롤</div>
+        <div class="timer-row">
+          <button class="icon-btn" id="muteBtn">🔊 음성 켜짐</button>
+          <button class="icon-btn stop" id="stopBtn">■ 정지</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">실행 로그<button class="log-clear" id="clearLogBtn">지우기</button></div>
+        <div class="log-list" id="logList">
+          <div class="log-item"><span>세션을 시작하면 기록됩니다</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <footer class="notes">
+    <b>참고</b> — 이 스톱워치는 라인 주변의 픽셀 변화(움직임)를 감지해 통과 여부를 판단합니다.
+    레이저 센서처럼 완벽히 정밀하진 않고, 배경 움직임이나 조명 변화에 영향을 받을 수 있습니다.
+    오탐이 잦으면 <b>감지 민감도</b>를 낮추고(숫자를 올리고), 반응이 둔하면 민감도를 높이세요(숫자를 내리세요).
+</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------- config ----------
+  const BAND_HALF_WIDTH = 3;          // 가상 라인 두께(축소 캔버스 px 기준)
+  const SMALL_W = 160;                // 모션 diff용 축소 캔버스 가로
+  const STREAK_NEEDED = 2;            // 연속 몇 프레임 이상 임계값 초과해야 트리거로 인정
+  const TRIGGER_COOLDOWN_MS = 700;    // 트리거 후 잠금 시간(같은 통과로 중복 트리거 방지)
+
+  // ---------- state ----------
+  let muted = false;
+  let sessionRunning = false;         // 카메라 세션 on/off
+  let lineEditable = true;
+  let isTiming = false;               // 스톱워치 동작 중 여부
+  let startTime = 0;
+  let lastTriggerAt = -99999;
+  let aboveStreak = 0;
+  let sensitivity = 18;
+
+  let videoW = 0, videoH = 0;
+  let linePoint1 = null, linePoint2 = null; // video 좌표계
+  let draggingHandle = null;
+  let smallCanvas, smallCtx, smallH = 0;
+  let maskIndices = [];
+  let prevFrameData = null;
+
+  // ---------- dom ----------
+  const video = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const ctx = overlay.getContext('2d');
+  const idleScreen = document.getElementById('idleScreen');
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const editToggle = document.getElementById('editToggle');
+  const sensSlider = document.getElementById('sensSlider');
+  const sensVal = document.getElementById('sensVal');
+  const captionBar = document.getElementById('captionBar');
+  const captionText = document.getElementById('captionText');
+  const recDot = document.getElementById('recDot');
+  const recDotText = document.getElementById('recDotText');
+  const sessionState = document.getElementById('sessionState');
+  const timerDisplay = document.getElementById('timerDisplay');
+  const manualBtn = document.getElementById('manualBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const logList = document.getElementById('logList');
+  const clearLogBtn = document.getElementById('clearLogBtn');
+
+  // ---------- helpers ----------
+  function pad(n, len){ return String(Math.floor(n)).padStart(len, '0'); }
+  function formatTime(ms){
+    const mm = Math.floor(ms / 60000);
+    const ss = Math.floor((ms % 60000) / 1000);
+    const cs = Math.floor((ms % 1000) / 10);
+    return `${pad(mm,2)}:${pad(ss,2)}.${pad(cs,2)}`;
+  }
+
+  let audioCtx = null;
+  function playBeep(freq){
+    try{
+      if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = freq || 880;
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.18);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.18);
+    }catch(e){ /* audio unavailable */ }
+  }
+
+  function speak(text){
+    if(muted) return;
+    try{
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ko-KR'; u.rate = 1.0;
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+
+  function logRun(elapsedMs){
+    const el = document.createElement('div');
+    el.className = 'log-item';
+    const t = new Date();
+    const hh = String(t.getHours()).padStart(2,'0');
+    const mm = String(t.getMinutes()).padStart(2,'0');
+    const ss = String(t.getSeconds()).padStart(2,'0');
+    el.innerHTML = `<span>${hh}:${mm}:${ss}</span><b>${formatTime(elapsedMs)}</b>`;
+    logList.prepend(el);
+    while(logList.children.length > 50) logList.removeChild(logList.lastChild);
+  }
+
+  clearLogBtn.addEventListener('click', () => {
+    logList.innerHTML = '<div class="log-item"><span>기록 없음</span></div>';
+  });
+
+  // ---------- mute ----------
+  muteBtn.addEventListener('click', () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "🔇 음성 꺼짐" : "🔊 음성 켜짐";
+    muteBtn.classList.toggle('muted', muted);
+    if(muted) window.speechSynthesis.cancel();
+  });
+
+  // ---------- sensitivity ----------
+  sensSlider.addEventListener('input', () => {
+    sensitivity = Number(sensSlider.value);
+    sensVal.textContent = sensitivity;
+  });
+
+  // ---------- edit toggle ----------
+  editToggle.addEventListener('click', () => {
+    lineEditable = !lineEditable;
+    editToggle.classList.toggle('active', lineEditable);
+    editToggle.textContent = lineEditable ? '🔒 측정 시작 (라인 잠그기)' : '🔓 라인 다시 수정';
+    overlay.classList.toggle('editable', lineEditable);
+    updateStatusBadge();
+    if(!lineEditable){
+      computeMask();
+      prevFrameData = null; // 잠금 직후 프레임 비교 리셋
+      aboveStreak = 0;
+    }
+  });
+
+  function updateStatusBadge(){
+    recDot.className = 'rec-dot';
+    if(lineEditable){
+      recDot.classList.add('edit'); recDotText.textContent = 'EDIT';
+      captionText.textContent = '라인 양끝 점을 드래그해서 위치를 잡고 [측정 시작]을 누르세요';
+    } else if(isTiming){
+      recDot.classList.add('running'); recDotText.textContent = 'RUNNING';
+      captionText.textContent = '측정 중입니다. 라인을 다시 지나가면 정지됩니다.';
+    } else {
+      recDot.classList.add('armed'); recDotText.textContent = 'ARMED';
+      captionText.textContent = '대기 중입니다. 라인을 지나가면 시작됩니다.';
+    }
+  }
+
+  // ---------- coordinate mapping (mirrored display) ----------
+  function screenToVideoCoords(clientX, clientY){
+    const rect = overlay.getBoundingClientRect();
+    const fx = (clientX - rect.left) / rect.width;
+    const fy = (clientY - rect.top) / rect.height;
+    return { x: (1 - fx) * videoW, y: fy * videoH };
+  }
+  function videoToScreenPx(x, y){
+    // 캔버스는 video와 동일한 내부 해상도이므로 그대로 사용(캔버스 자체 좌표계에 그림)
+    return { x, y };
+  }
+
+  // ---------- line dragging ----------
+  overlay.addEventListener('pointerdown', (e) => {
+    if(!lineEditable || !linePoint1) return;
+    const p = screenToVideoCoords(e.clientX, e.clientY);
+    const d1 = Math.hypot(p.x - linePoint1.x, p.y - linePoint1.y);
+    const d2 = Math.hypot(p.x - linePoint2.x, p.y - linePoint2.y);
+    const handleRadius = videoW * 0.06;
+    if(d1 < handleRadius && d1 <= d2){ draggingHandle = 'p1'; }
+    else if(d2 < handleRadius){ draggingHandle = 'p2'; }
+    if(draggingHandle) overlay.setPointerCapture(e.pointerId);
+  });
+  overlay.addEventListener('pointermove', (e) => {
+    if(!draggingHandle) return;
+    const p = screenToVideoCoords(e.clientX, e.clientY);
+    p.x = Math.max(0, Math.min(videoW, p.x));
+    p.y = Math.max(0, Math.min(videoH, p.y));
+    if(draggingHandle === 'p1') linePoint1 = p; else linePoint2 = p;
+  });
+  overlay.addEventListener('pointerup', () => { draggingHandle = null; });
+  overlay.addEventListener('pointercancel', () => { draggingHandle = null; });
+
+  // ---------- motion mask ----------
+  function pointSegDist(px,py,x1,y1,x2,y2){
+    const dx=x2-x1, dy=y2-y1;
+    const len2 = dx*dx+dy*dy;
+    let t = len2 === 0 ? 0 : ((px-x1)*dx + (py-y1)*dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const cx = x1 + t*dx, cy = y1 + t*dy;
+    return Math.hypot(px-cx, py-cy);
+  }
+
+  function computeMask(){
+    if(!linePoint1 || !linePoint2 || !smallCanvas) return;
+    const sx = SMALL_W / videoW, sy = smallH / videoH;
+    const lx1 = linePoint1.x*sx, ly1 = linePoint1.y*sy;
+    const lx2 = linePoint2.x*sx, ly2 = linePoint2.y*sy;
+    const minX = Math.max(0, Math.floor(Math.min(lx1,lx2) - BAND_HALF_WIDTH - 2));
+    const maxX = Math.min(SMALL_W-1, Math.ceil(Math.max(lx1,lx2) + BAND_HALF_WIDTH + 2));
+    const minY = Math.max(0, Math.floor(Math.min(ly1,ly2) - BAND_HALF_WIDTH - 2));
+    const maxY = Math.min(smallH-1, Math.ceil(Math.max(ly1,ly2) + BAND_HALF_WIDTH + 2));
+    const list = [];
+    for(let y=minY; y<=maxY; y++){
+      for(let x=minX; x<=maxX; x++){
+        if(pointSegDist(x,y,lx1,ly1,lx2,ly2) <= BAND_HALF_WIDTH){
+          list.push((y*SMALL_W + x) * 4);
+        }
+      }
+    }
+    maskIndices = list;
+  }
+
+  // ---------- crossing trigger ----------
+  function triggerCrossing(){
+    const now = performance.now();
+    if(now - lastTriggerAt < TRIGGER_COOLDOWN_MS) return;
+    lastTriggerAt = now;
+    playBeep(isTiming ? 620 : 980);
+
+    if(!isTiming){
+      isTiming = true;
+      startTime = now;
+      timerDisplay.classList.remove('stopped');
+      speak('시작');
+    } else {
+      isTiming = false;
+      const elapsed = now - startTime;
+      timerDisplay.classList.add('stopped');
+      timerDisplay.textContent = formatTime(elapsed);
+      logRun(elapsed);
+      speak(`기록 ${(elapsed/1000).toFixed(2)}초`);
+    }
+    updateStatusBadge();
+  }
+
+  manualBtn.addEventListener('click', triggerCrossing);
+
+  resetBtn.addEventListener('click', () => {
+    isTiming = false;
+    startTime = 0;
+    timerDisplay.classList.add('stopped');
+    timerDisplay.textContent = '00:00.00';
+    updateStatusBadge();
+  });
+
+  // ---------- drawing ----------
+  function drawOverlay(){
+    ctx.clearRect(0,0,overlay.width,overlay.height);
+    if(!linePoint1 || !linePoint2) return;
+    const color = lineEditable ? '#f5b400' : (isTiming ? '#ff2d2d' : '#22c55e');
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.setLineDash(lineEditable ? [10,8] : []);
+    ctx.beginPath();
+    ctx.moveTo(linePoint1.x, linePoint1.y);
+    ctx.lineTo(linePoint2.x, linePoint2.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if(lineEditable){
+      [linePoint1, linePoint2].forEach(p => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, videoW*0.025, 0, Math.PI*2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = '#000';
+        ctx.stroke();
+      });
+    }
+    ctx.restore();
+  }
+
+  // ---------- main loop ----------
+  let pose_rafId;
+  function frameLoop(){
+    if(!sessionRunning) return;
+    if(video.readyState >= 2 && video.videoWidth){
+      if(overlay.width !== video.videoWidth){
+        overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+        videoW = video.videoWidth; videoH = video.videoHeight;
+        smallH = Math.max(1, Math.round(SMALL_W * (videoH/videoW)));
+        smallCanvas = document.createElement('canvas');
+        smallCanvas.width = SMALL_W; smallCanvas.height = smallH;
+        smallCtx = smallCanvas.getContext('2d', { willReadFrequently: true });
+        if(!linePoint1){
+          linePoint1 = { x: videoW*0.5, y: videoH*0.15 };
+          linePoint2 = { x: videoW*0.5, y: videoH*0.85 };
+        }
+        computeMask();
+        overlay.classList.add('editable');
+        updateStatusBadge();
+      }
+
+      drawOverlay();
+
+      if(!lineEditable && smallCtx){
+        smallCtx.drawImage(video, 0, 0, SMALL_W, smallH);
+        const frame = smallCtx.getImageData(0,0,SMALL_W,smallH).data;
+        if(prevFrameData && maskIndices.length){
+          let total = 0;
+          for(let i=0; i<maskIndices.length; i++){
+            const idx = maskIndices[i];
+            total += Math.abs(frame[idx]-prevFrameData[idx])
+                   + Math.abs(frame[idx+1]-prevFrameData[idx+1])
+                   + Math.abs(frame[idx+2]-prevFrameData[idx+2]);
+          }
+          const avg = total / (maskIndices.length * 3);
+          if(avg > sensitivity){
+            aboveStreak++;
+            if(aboveStreak >= STREAK_NEEDED){
+              triggerCrossing();
+              aboveStreak = 0;
+            }
+          } else {
+            aboveStreak = 0;
+          }
+        }
+        prevFrameData = frame;
+      }
+
+      if(isTiming){
+        timerDisplay.textContent = formatTime(performance.now() - startTime);
+      }
+    }
+    pose_rafId = requestAnimationFrame(frameLoop);
+  }
+
+  // ---------- camera lifecycle ----------
+  let mediaStream;
+  function isSecureContextOk(){ return window.isSecureContext === true; }
+
+  async function startSession(){
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('UNSUPPORTED');
+    if(!isSecureContextOk()) throw new Error('INSECURE_CONTEXT');
+
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false
+    });
+    video.srcObject = mediaStream;
+    await video.play();
+
+    idleScreen.style.display = 'none';
+    captionBar.style.display = 'flex';
+    recDot.style.display = 'flex';
+    sessionState.textContent = 'LIVE';
+    sessionRunning = true;
+    lineEditable = true;
+    editToggle.classList.add('active');
+    editToggle.textContent = '🔒 측정 시작 (라인 잠그기)';
+
+    pose_rafId = requestAnimationFrame(frameLoop);
+  }
+
+  function stopSession(){
+    sessionRunning = false;
+    if(pose_rafId) cancelAnimationFrame(pose_rafId);
+    if(mediaStream){ mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+    video.srcObject = null;
+    window.speechSynthesis.cancel();
+    ctx.clearRect(0,0,overlay.width,overlay.height);
+    idleScreen.style.display = 'flex';
+    captionBar.style.display = 'none';
+    recDot.style.display = 'none';
+    sessionState.textContent = 'STANDBY';
+    isTiming = false; startTime = 0;
+    timerDisplay.classList.add('stopped');
+    timerDisplay.textContent = '00:00.00';
+    linePoint1 = null; linePoint2 = null;
+    prevFrameData = null; maskIndices = [];
+  }
+
+  startBtn.addEventListener('click', () => {
+    startBtn.disabled = true;
+    startBtn.textContent = '카메라 준비 중…';
+    startSession().catch(err => {
+      console.error(err);
+      startBtn.disabled = false;
+      startBtn.textContent = '카메라 시작';
+      let msg;
+      if(err.message === 'INSECURE_CONTEXT'){
+        msg = '파일을 더블클릭해서 열면(file://) 브라우저 보안 정책상 카메라를 쓸 수 없습니다.\n\n'
+            + '터미널에서 이 파일이 있는 폴더로 이동한 뒤\npython3 -m http.server 8000\n'
+            + '을 실행하고, 브라우저에서 http://localhost:8000/파일명.html 로 접속해주세요.';
+      } else if(err.message === 'UNSUPPORTED'){
+        msg = '이 브라우저는 카메라 API를 지원하지 않습니다. 최신 Chrome, Edge, Safari에서 열어주세요.';
+      } else if(err.name === 'NotAllowedError'){
+        msg = '카메라 권한이 거부되었습니다. 브라우저 주소창 왼쪽 카메라 아이콘에서 권한을 허용해주세요.';
+      } else if(err.name === 'NotFoundError'){
+        msg = '사용 가능한 카메라를 찾을 수 없습니다.';
+      } else if(err.name === 'NotReadableError'){
+        msg = '다른 프로그램이 카메라를 사용 중일 수 있습니다.';
+      } else {
+        msg = '카메라를 시작할 수 없습니다: ' + (err.message || err.name || '알 수 없는 오류');
+      }
+      alert(msg);
+    });
+  });
+
+  stopBtn.addEventListener('click', () => {
+    if(sessionRunning) stopSession();
+    startBtn.disabled = false;
+    startBtn.textContent = '카메라 시작';
+  });
+
+})();
+</script>
+</body>
+</html>
